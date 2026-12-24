@@ -46,6 +46,12 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
 
+  // Pre-warm: create the offscreen doc and load the model early
+  if (msg.type === "warm") {
+    ensureOffscreen().catch(() => {});
+    return false;
+  }
+
   // ── Solve request from content script → relay to offscreen ──
   if (msg.type === "solve" && sender.tab) {
     const id = msg.id;
