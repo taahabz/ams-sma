@@ -1,66 +1,99 @@
-/*  CAPTCHA solver — runs in an offscreen document (isolated from page CSP).
-    Loads the ONNX model, receives base64 captcha images, returns predicted text. */
+/*  CAPTCHA solver — runs in an offscreen document.
+    Loads ONNX Runtime via <script> tag, then loads the custom CRNN model.
+    Input: base64 captcha image. Output: predicted text. */
 
+const VENDOR = chrome.runtime.getURL("vendor/");
 const CH = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
 const MODEL_W = 200, MODEL_H = 64;
 
-let session = null;
+let sessionPromise = null;
 
-async function ensureSession() {
-  if (session) return session;
-  ort.env.wasm.wasmPaths = "vendor/";
-  session = await ort.InferenceSession.create("vendor/captcha.onnx", {
-    executionProviders: ["wasm"],
+function loadScript(src) {
+  return new Promise((resolve, reject) => {
+    const s = document.createElement("script");
+    s.src = src;
+    s.onload = resolve;
+    s.onerror = () => reject(new Error("Cannot load " + src));
+    document.head.appendChild(s);
   });
-  return session;
 }
 
-function decode(logits) {
-  // logits: Float32Array, shape [1, 50, 63]
-  const T = 50, C = 63;
+function getSession() {
+  if (!sessionPromise) {
+    sessionPromise = (async () => {
+      if (!window.ort) await loadScript(VENDOR + "ort.wasm.min.js");
+      ort.env.wasm.wasmPaths = VENDOR;
+      ort.env.wasm.numThreads = 1;
+      const buf = await fetch(VENDOR + "captcha.onnx").then((r) => r.arrayBuffer());
+      return ort.InferenceSession.create(new Uint8Array(buf), {
+        executionProviders: ["wasm"],
+      });
+    })().catch((e) => {
+      sessionPromise = null;
+      throw e;
+    });
+  }
+  return sessionPromise;
+}
+
+async function solve(dataUrl) {
+  const sess = await getSession();
+
+  // Decode the data URL into an ImageBitmap, then draw to canvas
+  const img = new Image();
+  await new Promise((res, rej) => {
+    img.onload = res;
+    img.onerror = () => rej(new Error("Cannot decode captcha image"));
+    img.src = dataUrl;
+  });
+
+  const c = document.createElement("canvas");
+  c.width = MODEL_W;
+  c.height = MODEL_H;
+  const ctx = c.getContext("2d", { willReadFrequently: true });
+  ctx.imageSmoothingQuality = "high";
+  ctx.drawImage(img, 0, 0, MODEL_W, MODEL_H);
+  const px = ctx.getImageData(0, 0, MODEL_W, MODEL_H).data;
+
+  // Build tensor: RGB planar, [-1, 1]
+  const plane = MODEL_W * MODEL_H;
+  const data = new Float32Array(3 * plane);
+  for (let p = 0, i = 0; p < plane; p++, i += 4) {
+    data[p] = (px[i] / 255 - 0.5) * 2;
+    data[plane + p] = (px[i + 1] / 255 - 0.5) * 2;
+    data[2 * plane + p] = (px[i + 2] / 255 - 0.5) * 2;
+  }
+
+  const input = new ort.Tensor("float32", data, [1, 3, MODEL_H, MODEL_W]);
+  const out = await sess.run({ x: input });
+  const t = out[sess.outputNames[0]];
+  const [, T, C] = t.dims;
+  const d = t.data;
+
+  // CTC greedy decode
   let text = "", prev = 0;
-  for (let t = 0; t < T; t++) {
+  for (let i = 0; i < T; i++) {
     let best = 0, bestVal = -Infinity;
-    for (let c = 0; c < C; c++) {
-      const v = logits[t * C + c];
-      if (v > bestVal) { bestVal = v; best = c; }
+    for (let k = 0; k < C; k++) {
+      const v = d[i * C + k];
+      if (v > bestVal) {
+        bestVal = v;
+        best = k;
+      }
     }
     if (best !== 0 && best !== prev) {
       text += CH[best - 1];
     }
     prev = best;
   }
+
   return text;
 }
 
-async function solve(base64) {
-  const sess = await ensureSession();
-
-  // Decode base64 to ImageData
-  const blob = await (await fetch(base64)).blob();
-  const bmp = await createImageBitmap(blob, { resizeWidth: MODEL_W, resizeHeight: MODEL_H });
-  const cv = new OffscreenCanvas(MODEL_W, MODEL_H);
-  const ctx = cv.getContext("2d");
-  ctx.drawImage(bmp, 0, 0);
-  const { data } = ctx.getImageData(0, 0, MODEL_W, MODEL_H);
-
-  // Build tensor: RGB, [-1, 1], shape [1, 3, 64, 200]
-  const float = new Float32Array(3 * MODEL_H * MODEL_W);
-  for (let i = 0; i < MODEL_H * MODEL_W; i++) {
-    float[i]                          = (data[i * 4]     / 255 - 0.5) * 2; // R
-    float[MODEL_H * MODEL_W + i]     = (data[i * 4 + 1] / 255 - 0.5) * 2; // G
-    float[2 * MODEL_H * MODEL_W + i] = (data[i * 4 + 2] / 255 - 0.5) * 2; // B
-  }
-
-  const input = new ort.Tensor("float32", float, [1, 3, MODEL_H, MODEL_W]);
-  const out = await sess.run({ x: input });
-  const logits = out.y.data; // Float32Array [1, 50, 63]
-
-  return decode(logits);
-}
-
-// Listen for messages from the background service worker
+// Message handler
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (!msg) return false;
+
   if (msg.type === "ping") {
     sendResponse({ type: "pong" });
     return false;
@@ -72,4 +105,8 @@ chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;
   }
+
+  return false;
 });
+
+document.getElementById("state").textContent = "ready";
