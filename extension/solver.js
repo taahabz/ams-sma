@@ -1,6 +1,5 @@
 /*  CAPTCHA solver — runs in an offscreen document.
-    Loads ONNX Runtime via <script> tag, then loads the custom CRNN model.
-    Input: base64 captcha image. Output: predicted text. */
+    Receives solve requests from background, returns results. */
 
 const VENDOR = chrome.runtime.getURL("vendor/");
 const CH = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
@@ -39,7 +38,6 @@ function getSession() {
 async function solve(dataUrl) {
   const sess = await getSession();
 
-  // Decode the data URL into an ImageBitmap, then draw to canvas
   const img = new Image();
   await new Promise((res, rej) => {
     img.onload = res;
@@ -55,7 +53,6 @@ async function solve(dataUrl) {
   ctx.drawImage(img, 0, 0, MODEL_W, MODEL_H);
   const px = ctx.getImageData(0, 0, MODEL_W, MODEL_H).data;
 
-  // Build tensor: RGB planar, [-1, 1]
   const plane = MODEL_W * MODEL_H;
   const data = new Float32Array(3 * plane);
   for (let p = 0, i = 0; p < plane; p++, i += 4) {
@@ -70,43 +67,37 @@ async function solve(dataUrl) {
   const [, T, C] = t.dims;
   const d = t.data;
 
-  // CTC greedy decode
   let text = "", prev = 0;
   for (let i = 0; i < T; i++) {
     let best = 0, bestVal = -Infinity;
     for (let k = 0; k < C; k++) {
       const v = d[i * C + k];
-      if (v > bestVal) {
-        bestVal = v;
-        best = k;
-      }
+      if (v > bestVal) { bestVal = v; best = k; }
     }
-    if (best !== 0 && best !== prev) {
-      text += CH[best - 1];
-    }
+    if (best !== 0 && best !== prev) text += CH[best - 1];
     prev = best;
   }
-
   return text;
 }
 
-// Message handler
-chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
-  if (!msg) return false;
+// Listen for messages from background
+chrome.runtime.onMessage.addListener((msg) => {
+  if (!msg || msg.type !== "solve") return;
 
-  if (msg.type === "ping") {
-    sendResponse({ type: "pong" });
-    return false;
-  }
-
-  if (msg.type === "solve") {
-    solve(msg.data)
-      .then((text) => sendResponse({ ok: true, text }))
-      .catch((err) => sendResponse({ ok: false, error: err.message }));
-    return true;
-  }
-
-  return false;
+  const id = msg.id;
+  solve(msg.data)
+    .then((text) => {
+      chrome.runtime.sendMessage(
+        { type: "solve-result", id, ok: true, text },
+        () => void chrome.runtime.lastError
+      );
+    })
+    .catch((err) => {
+      chrome.runtime.sendMessage(
+        { type: "solve-result", id, ok: false, error: err.message },
+        () => void chrome.runtime.lastError
+      );
+    });
 });
 
 document.getElementById("state").textContent = "ready";
