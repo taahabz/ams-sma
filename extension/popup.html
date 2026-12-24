@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=360">
+  <link rel="stylesheet" href="popup.css">
+</head>
+<body>
+  <div class="popup">
+    <header class="header">
+      <img src="icons/icon-48.png" alt="" class="logo" width="28" height="28">
+      <h1>AMS Auto Login</h1>
+    </header>
+
+    <div class="toggle-row">
+      <span class="toggle-label">Auto Login</span>
+      <label class="switch">
+        <input type="checkbox" id="enabled">
+        <span class="slider"></span>
+      </label>
+    </div>
+
+    <div class="status" id="status">
+      <span class="dot dot-off" id="dot"></span>
+      <span id="status-text">Disabled</span>
+    </div>
+
+    <hr>
+
+    <div class="section">
+      <h2>Credentials</h2>
+      <div class="field">
+        <label for="username">Username</label>
+        <input type="text" id="username" placeholder="e.g. jdoe.bscs23seecs" autocomplete="off" spellcheck="false">
+      </div>
+      <div class="field">
+        <label for="password">Password</label>
+        <div class="password-wrap">
+          <input type="password" id="password" placeholder="AD password" autocomplete="off">
+          <button type="button" class="eye-btn" id="toggle-pw" title="Show password">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" width="16" height="16"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+          </button>
+        </div>
+      </div>
+      <button class="btn btn-save" id="save">Save</button>
+      <span class="save-msg" id="save-msg"></span>
+    </div>
+
+    <hr>
+
+    <div class="section">
+      <h2>Settings</h2>
+      <div class="field row">
+        <label for="retries">Max retries</label>
+        <input type="number" id="retries" min="1" max="10" value="3" class="small-input">
+      </div>
+      <div class="field row">
+        <label>
+          <input type="checkbox" id="auto-submit"> Auto-submit after solving
+        </label>
+      </div>
+    </div>
+
+    <footer class="footer">
+      <span class="version">v1.0.0</span>
+      <span>Runs fully offline</span>
+    </footer>
+  </div>
+  <script src="popup.js"></script>
+</body>
+</html>

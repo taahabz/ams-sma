@@ -1,0 +1,24 @@
+.ams-al-banner {
+  position: fixed;
+  bottom: 16px;
+  right: 16px;
+  z-index: 999999;
+  padding: 10px 16px;
+  border-radius: 8px;
+  font: 600 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #fff;
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
+  pointer-events: none;
+  animation: ams-al-slide 0.3s ease-out;
+  max-width: 340px;
+}
+
+.ams-al-info { background: #0f4c3a; }
+.ams-al-ok   { background: #16a34a; }
+.ams-al-warn { background: #d97706; }
+.ams-al-err  { background: #dc2626; }
+
+@keyframes ams-al-slide {
+  from { opacity: 0; transform: translateY(12px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
