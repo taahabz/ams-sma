@@ -5,17 +5,47 @@
 
 const OFFSCREEN_URL = "solver.html";
 let creatingOffscreen = null;
+let offscreenReady = false;
 
 async function ensureOffscreen() {
-  if (await chrome.offscreen.hasDocument()) return;
+  if (offscreenReady && await chrome.offscreen.hasDocument()) return;
   if (creatingOffscreen) return creatingOffscreen;
-  creatingOffscreen = chrome.offscreen.createDocument({
-    url: OFFSCREEN_URL,
-    reasons: ["DOM_PARSER"],
-    justification: "ONNX Runtime WASM needs a document context",
-  });
+
+  offscreenReady = false;
+  creatingOffscreen = (async () => {
+    const exists = await chrome.offscreen.hasDocument();
+    if (!exists) {
+      await chrome.offscreen.createDocument({
+        url: OFFSCREEN_URL,
+        reasons: ["DOM_PARSER"],
+        justification: "ONNX Runtime WASM needs a document context",
+      });
+    }
+    // Wait for the offscreen document's listener to register
+    await waitForOffscreen();
+    offscreenReady = true;
+  })();
+
   await creatingOffscreen;
   creatingOffscreen = null;
+}
+
+function waitForOffscreen() {
+  return new Promise((resolve) => {
+    let attempts = 0;
+    const ping = () => {
+      attempts++;
+      chrome.runtime.sendMessage({ type: "ping" }, (resp) => {
+        if (chrome.runtime.lastError || !resp || resp.type !== "pong") {
+          if (attempts < 30) setTimeout(ping, 100);
+          else resolve(); // give up waiting, try anyway
+        } else {
+          resolve();
+        }
+      });
+    };
+    ping();
+  });
 }
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
@@ -45,7 +75,20 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     if (!sender.tab) return false;
 
     ensureOffscreen()
-      .then(() => chrome.runtime.sendMessage({ type: "solve", data: msg.data }))
+      .then(() => {
+        return new Promise((resolve, reject) => {
+          chrome.runtime.sendMessage(
+            { type: "solve", data: msg.data },
+            (resp) => {
+              if (chrome.runtime.lastError) {
+                reject(new Error(chrome.runtime.lastError.message));
+              } else {
+                resolve(resp);
+              }
+            }
+          );
+        });
+      })
       .then((resp) => sendResponse(resp))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
     return true;

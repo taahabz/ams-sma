@@ -61,10 +61,15 @@ async function solve(base64) {
 
 // Listen for messages from the background service worker
 chrome.runtime.onMessage.addListener((msg, _sender, sendResponse) => {
+  if (msg.type === "ping") {
+    sendResponse({ type: "pong" });
+    return false;
+  }
+
   if (msg.type === "solve") {
     solve(msg.data)
       .then((text) => sendResponse({ ok: true, text }))
       .catch((err) => sendResponse({ ok: false, error: err.message }));
-    return true; // async response
+    return true;
   }
 });
