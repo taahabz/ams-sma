@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
-  "name": "AMS Auto Login",
+  "name": "AMS-SMA",
   "version": "1.0.0",
-  "description": "Auto-login to NUST AMS portal with CAPTCHA solving",
+  "description": "Smart auto-login for the NUST AMS portal with CAPTCHA solving",
   "minimum_chrome_version": "116",
   "permissions": ["storage", "offscreen"],
   "host_permissions": ["https://ams.nust.edu.pk/*"],

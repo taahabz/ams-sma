@@ -1,4 +1,4 @@
-# AMS Auto Login
+# AMS-SMA
 
 A Chrome extension that **automatically logs into the NUST AMS portal** (`ams.nust.edu.pk`), including solving the CAPTCHA — entirely offline, no API keys, no server.
 

@@ -18,9 +18,10 @@ body {
   margin-bottom: 14px;
 }
 .header h1 {
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 17px;
+  font-weight: 800;
   color: #0f4c3a;
+  letter-spacing: 0.5px;
 }
 .logo { border-radius: 6px; }
 
