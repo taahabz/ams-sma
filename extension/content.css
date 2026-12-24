@@ -1,24 +1,218 @@
-.ams-al-banner {
+/* ── AMS-SMA floating card ──────────────────────────────── */
+
+#ams-sma-card {
   position: fixed;
-  bottom: 16px;
-  right: 16px;
-  z-index: 999999;
-  padding: 10px 16px;
-  border-radius: 8px;
-  font: 600 13px/1.4 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
-  color: #fff;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.2);
-  pointer-events: none;
-  animation: ams-al-slide 0.3s ease-out;
-  max-width: 340px;
+  bottom: 20px;
+  right: 20px;
+  z-index: 2147483647;
+  width: 280px;
+  font: 13px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  color: #0b1220;
+  background: #fff;
+  border: 1px solid #d7dde8;
+  border-radius: 14px;
+  box-shadow: 0 12px 40px rgba(11, 42, 91, 0.18);
+  overflow: hidden;
+  animation: sma-appear 0.35s cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-.ams-al-info { background: #0f4c3a; }
-.ams-al-ok   { background: #16a34a; }
-.ams-al-warn { background: #d97706; }
-.ams-al-err  { background: #dc2626; }
+#ams-sma-card .sma-hd {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 14px;
+  background: #0f4c3a;
+  color: #fff;
+  font-weight: 700;
+  font-size: 13px;
+  letter-spacing: 0.3px;
+}
 
-@keyframes ams-al-slide {
-  from { opacity: 0; transform: translateY(12px); }
-  to   { opacity: 1; transform: translateY(0); }
+#ams-sma-card .sma-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #22c55e;
+  animation: sma-pulse 1.5s infinite;
+}
+
+#ams-sma-card .sma-bd {
+  padding: 12px 14px;
+}
+
+/* ── Steps ──────────────────────────────────────────────── */
+
+#ams-sma-card .sma-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+#ams-sma-card .sma-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #8894a8;
+  transition: color 0.3s;
+}
+
+#ams-sma-card .sma-step.active {
+  color: #0f4c3a;
+  font-weight: 600;
+}
+
+#ams-sma-card .sma-step.done {
+  color: #16a34a;
+}
+
+#ams-sma-card .sma-step.fail {
+  color: #dc2626;
+}
+
+#ams-sma-card .sma-icon {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  flex-shrink: 0;
+  background: #eef1f5;
+  color: #8894a8;
+  transition: all 0.3s;
+}
+
+#ams-sma-card .sma-step.active .sma-icon {
+  background: #0f4c3a;
+  color: #fff;
+}
+
+#ams-sma-card .sma-step.done .sma-icon {
+  background: #dcfce7;
+  color: #16a34a;
+}
+
+#ams-sma-card .sma-step.fail .sma-icon {
+  background: #fee2e2;
+  color: #dc2626;
+}
+
+/* Spinner inside active step icon */
+#ams-sma-card .sma-step.active .sma-icon::after {
+  content: "";
+  width: 10px;
+  height: 10px;
+  border: 2px solid rgba(255,255,255,0.3);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: sma-spin 0.6s linear infinite;
+}
+
+/* ── Captcha preview ────────────────────────────────────── */
+
+#ams-sma-card .sma-preview {
+  position: relative;
+  border-radius: 8px;
+  overflow: hidden;
+  border: 1px solid #e3e8f0;
+  background: #f7f9fc;
+  margin-bottom: 10px;
+}
+
+#ams-sma-card .sma-preview img {
+  display: block;
+  width: 100%;
+  height: auto;
+}
+
+#ams-sma-card .sma-scanner {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 3px;
+  height: 100%;
+  background: linear-gradient(180deg, transparent, #22c55e, transparent);
+  animation: sma-scan 1.5s ease-in-out infinite;
+  opacity: 0;
+  pointer-events: none;
+}
+
+#ams-sma-card .sma-preview.scanning .sma-scanner {
+  opacity: 1;
+}
+
+/* ── Result code ────────────────────────────────────────── */
+
+#ams-sma-card .sma-code {
+  font: 700 22px/1.2 ui-monospace, SFMono-Regular, Menlo, monospace;
+  letter-spacing: 3px;
+  text-align: center;
+  padding: 8px;
+  border: 1px dashed #d7dde8;
+  border-radius: 8px;
+  background: #f7f9fc;
+  color: #0f4c3a;
+  min-height: 38px;
+  margin-bottom: 8px;
+  transition: all 0.3s;
+}
+
+#ams-sma-card .sma-code.typing {
+  border-color: #22c55e;
+  background: #f0fdf4;
+}
+
+/* ── Footer ─────────────────────────────────────────────── */
+
+#ams-sma-card .sma-ft {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding: 8px 14px;
+  border-top: 1px solid #eef1f5;
+  font-size: 11px;
+  color: #8894a8;
+}
+
+#ams-sma-card .sma-ft .sma-attempt {
+  font-weight: 600;
+  color: #0f4c3a;
+}
+
+/* ── Scanner on the actual captcha image ────────────────── */
+
+.sma-img-scanning {
+  position: relative;
+  outline: 2px solid #22c55e !important;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* ── Animations ─────────────────────────────────────────── */
+
+@keyframes sma-appear {
+  from { opacity: 0; transform: translateY(20px) scale(0.95); }
+  to   { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes sma-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.4; }
+}
+
+@keyframes sma-spin {
+  to { transform: rotate(360deg); }
+}
+
+@keyframes sma-scan {
+  0%   { left: 0; }
+  100% { left: calc(100% - 3px); }
+}
+
+@keyframes sma-typing-cursor {
+  0%, 100% { border-right-color: #0f4c3a; }
+  50% { border-right-color: transparent; }
 }
