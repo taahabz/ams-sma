@@ -1,7 +1,6 @@
 /*  AMS-SMA content script — runs on ams.nust.edu.pk/*
-    Full auto-login with visual feedback:
-    1. login.php  → fill creds, submit
-    2. verify.php → scan captcha, solve, type answer, submit  */
+    Full auto-login with visual feedback.
+    Supports both old (single image) and new (two-layer visual crypto) captchas. */
 
 (function () {
   "use strict";
@@ -93,7 +92,6 @@
     const el = card.querySelector(`[data-step="${name}"]`);
     if (!el) return;
     el.className = "sma-step " + state;
-    // Update icon content for done/fail
     const icon = el.querySelector(".sma-icon");
     if (state === "done") icon.textContent = "✓";
     else if (state === "fail") icon.textContent = "✗";
@@ -102,8 +100,7 @@
   function showPreview(src) {
     if (!card) return;
     const wrap = card.querySelector(".sma-preview");
-    const img = wrap.querySelector("img");
-    img.src = src;
+    wrap.querySelector("img").src = src;
     wrap.style.display = "block";
   }
 
@@ -135,31 +132,83 @@
     card.querySelector(".sma-attempt").textContent = `Attempt ${n}/${max}`;
   }
 
-  // ── Captcha detection ───────────────────────────────────────
+  // ── Captcha detection (supports old + new format) ───────────
 
-  function findCaptchaImg() {
-    for (const el of document.images) {
-      if (/captcha\.php/.test(el.src || "")) return el;
+  function findCaptchaElements() {
+    // New format: div.cg-stack with two <img> children
+    const stack = document.querySelector(".cg-stack, .sx-captcha-img.cg-stack, [class*='cg-stack']");
+    if (stack) {
+      const imgs = stack.querySelectorAll("img");
+      if (imgs.length >= 2) {
+        return { type: "layered", layer1: imgs[0], layer2: imgs[1], container: stack };
+      }
     }
-    return document.querySelector("img.sx-captcha-img");
+
+    // Also try finding by captcha.php URL with layer params
+    const allImgs = Array.from(document.images);
+    const captchaImgs = allImgs.filter((img) => /captcha\.php/.test(img.src || ""));
+    if (captchaImgs.length >= 2) {
+      return { type: "layered", layer1: captchaImgs[0], layer2: captchaImgs[1], container: captchaImgs[0].parentElement };
+    }
+
+    // Old format: single captcha image
+    if (captchaImgs.length === 1) {
+      return { type: "single", img: captchaImgs[0] };
+    }
+
+    const singleImg = document.querySelector("img.sx-captcha-img");
+    if (singleImg) {
+      return { type: "single", img: singleImg };
+    }
+
+    return null;
+  }
+
+  function allImagesLoaded(elements) {
+    if (elements.type === "single") {
+      return elements.img.naturalWidth > 0;
+    }
+    return elements.layer1.naturalWidth > 0 && elements.layer2.naturalWidth > 0;
   }
 
   function waitForCaptcha(ms) {
     return new Promise((resolve) => {
-      const img = findCaptchaImg();
-      if (img && img.naturalWidth) return resolve(img);
+      const els = findCaptchaElements();
+      if (els && allImagesLoaded(els)) return resolve(els);
+
       let settled = false;
-      const done = (r) => { if (settled) return; settled = true; obs.disconnect(); clearTimeout(t); resolve(r); };
+      const done = (r) => {
+        if (settled) return;
+        settled = true;
+        obs.disconnect();
+        clearTimeout(t);
+        resolve(r);
+      };
+
       const obs = new MutationObserver(() => {
-        const img = findCaptchaImg();
-        if (img && img.naturalWidth) done(img);
+        const els = findCaptchaElements();
+        if (els && allImagesLoaded(els)) done(els);
       });
-      obs.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ["src"] });
+      obs.observe(document.documentElement, {
+        childList: true,
+        subtree: true,
+        attributes: true,
+        attributeFilter: ["src"],
+      });
       const t = setTimeout(() => done(null), ms);
     });
   }
 
-  function grab(img) {
+  // ── Grab captcha (composite if layered) ─────────────────────
+
+  function grab(elements) {
+    if (elements.type === "single") {
+      return grabSingle(elements.img);
+    }
+    return grabLayered(elements.layer1, elements.layer2);
+  }
+
+  function grabSingle(img) {
     const w0 = img.naturalWidth || img.width;
     const h0 = img.naturalHeight || img.height;
     if (!w0 || !h0) throw new Error("Image not loaded");
@@ -174,30 +223,98 @@
     return c.toDataURL("image/png");
   }
 
+  function grabLayered(img1, img2) {
+    const w = img1.naturalWidth || img1.width;
+    const h = img1.naturalHeight || img1.height;
+    if (!w || !h) throw new Error("Layer images not loaded");
+
+    // Draw layer 1
+    const c1 = document.createElement("canvas");
+    c1.width = w;
+    c1.height = h;
+    const ctx1 = c1.getContext("2d", { willReadFrequently: true });
+    ctx1.drawImage(img1, 0, 0);
+    const d1 = ctx1.getImageData(0, 0, w, h);
+
+    // Draw layer 2
+    const c2 = document.createElement("canvas");
+    c2.width = w;
+    c2.height = h;
+    const ctx2 = c2.getContext("2d", { willReadFrequently: true });
+    ctx2.drawImage(img2, 0, 0);
+    const d2 = ctx2.getImageData(0, 0, w, h);
+
+    // Composite: pixel-wise difference (reveals the hidden text)
+    const out = ctx1.createImageData(w, h);
+    for (let i = 0; i < d1.data.length; i += 4) {
+      out.data[i] = Math.abs(d1.data[i] - d2.data[i]);
+      out.data[i + 1] = Math.abs(d1.data[i + 1] - d2.data[i + 1]);
+      out.data[i + 2] = Math.abs(d1.data[i + 2] - d2.data[i + 2]);
+      out.data[i + 3] = 255;
+    }
+
+    // Scale up for better OCR
+    const scale = Math.min(4, Math.max(1, 480 / w));
+    const result = document.createElement("canvas");
+    result.width = Math.round(w * scale);
+    result.height = Math.round(h * scale);
+    const rctx = result.getContext("2d", { willReadFrequently: true });
+
+    // Put the diff pixels on a temp canvas, then scale up
+    const tmp = document.createElement("canvas");
+    tmp.width = w;
+    tmp.height = h;
+    tmp.getContext("2d").putImageData(out, 0, 0);
+
+    rctx.imageSmoothingEnabled = true;
+    rctx.imageSmoothingQuality = "high";
+    rctx.drawImage(tmp, 0, 0, result.width, result.height);
+
+    return result.toDataURL("image/png");
+  }
+
   // ── Input helpers ───────────────────────────────────────────
 
   function isDecoy(el) {
     if (el.type === "hidden" || el.tabIndex === -1) return true;
-    return /hp_field|honeypot|(^|\s)hp(\s|$)/.test(((el.name||"")+" "+(el.id||"")+" "+(el.className||"")).toLowerCase());
+    return /hp_field|honeypot|(^|\s)hp(\s|$)/.test(
+      ((el.name || "") + " " + (el.id || "") + " " + (el.className || "")).toLowerCase()
+    );
   }
 
-  function findCaptchaInput(captchaImg) {
+  function findCaptchaInput() {
     const direct = document.querySelector('#captcha, input[name="captcha"]');
     if (direct && !isDecoy(direct)) return direct;
-    let p = captchaImg.parentElement;
-    for (let i = 0; i < 4 && p; i++, p = p.parentElement) {
-      const inp = Array.from(p.querySelectorAll('input[type="text"],input:not([type])'))
-        .find((el) => !isDecoy(el) && el.offsetWidth > 0);
-      if (inp) return inp;
+
+    // Walk up from captcha area
+    const captchaDiv = document.querySelector(".sx-captcha");
+    if (captchaDiv) {
+      let p = captchaDiv;
+      for (let i = 0; i < 5 && p; i++, p = p.parentElement) {
+        const inp = Array.from(p.querySelectorAll('input[type="text"],input:not([type])'))
+          .find((el) => !isDecoy(el) && el.offsetWidth > 0);
+        if (inp) return inp;
+      }
+    }
+
+    for (const inp of document.querySelectorAll('input[type="text"]')) {
+      if (isDecoy(inp)) continue;
+      const s = (inp.name + inp.id + inp.placeholder).toLowerCase();
+      if (s.includes("captcha") || s.includes("code") || s.includes("character")) return inp;
     }
     return null;
   }
 
   function findSubmitBtn(input) {
     const scope = (input && input.form) || document;
-    const btns = Array.from(scope.querySelectorAll('button[type="submit"],button,input[type="submit"]'))
-      .filter((b) => b.offsetWidth > 0);
-    return btns.find((b) => /verify|submit|continue|confirm|sign/i.test(b.innerText || b.value || "")) || btns[0];
+    const btns = Array.from(
+      scope.querySelectorAll('button[type="submit"],button,input[type="submit"]')
+    ).filter((b) => b.offsetWidth > 0);
+    return (
+      btns.find((b) =>
+        /verify|submit|continue|confirm|sign/i.test(b.innerText || b.value || "")
+      ) || btns[0]
+    );
   }
 
   function fillNative(el, value) {
@@ -234,7 +351,9 @@
   // ── Login page ──────────────────────────────────────────────
 
   async function handleLogin() {
-    const form = document.querySelector('form[action*="login"]') || document.querySelector("form.sx-form");
+    const form =
+      document.querySelector('form[action*="login"]') ||
+      document.querySelector("form.sx-form");
     if (!form) return;
     const userInput = form.querySelector('#username, input[name="username"]');
     const passInput = form.querySelector('#password, input[name="password"]');
@@ -252,8 +371,8 @@
 
   // ── Verify page ─────────────────────────────────────────────
 
-  async function handleVerify(captchaImg) {
-    const captchaInput = findCaptchaInput(captchaImg);
+  async function handleVerify(captchaEls) {
+    const captchaInput = findCaptchaInput();
     if (!captchaInput) return;
 
     const c = getCycle() || { attempts: 0, ts: Date.now() };
@@ -278,15 +397,15 @@
 
     // Step 2: Scan
     setStep("scan", "active");
-    captchaImg.classList.add("sma-img-scanning");
-    const dataUrl = grab(captchaImg);
+    if (captchaEls.container) captchaEls.container.classList.add("sma-img-scanning");
+    else if (captchaEls.img) captchaEls.img.classList.add("sma-img-scanning");
+
+    const dataUrl = grab(captchaEls);
     showPreview(dataUrl);
     startScanner();
     await sleep(800);
 
-    // Pre-warm solver
     chrome.runtime.sendMessage({ type: "warm" }, () => void chrome.runtime.lastError);
-
     setStep("scan", "done");
 
     // Step 3: Solve
@@ -297,16 +416,16 @@
       answer = await solveCaptcha(dataUrl);
     } catch (err) {
       stopScanner();
-      captchaImg.classList.remove("sma-img-scanning");
       setStep("solve", "fail");
       card.querySelector(".sma-code").textContent = err.message;
       return;
     }
 
     stopScanner();
-    captchaImg.classList.remove("sma-img-scanning");
+    if (captchaEls.container) captchaEls.container.classList.remove("sma-img-scanning");
+    else if (captchaEls.img) captchaEls.img.classList.remove("sma-img-scanning");
 
-    if (!answer || answer.length < 4 || answer.length > 8) {
+    if (!answer || answer.length < 4 || answer.length > 9) {
       setStep("solve", "fail");
       card.querySelector(".sma-code").textContent = "Bad read — retrying";
       return;
@@ -314,7 +433,7 @@
 
     setStep("solve", "done");
 
-    // Step 4: Fill — type the answer character by character
+    // Step 4: Fill
     setStep("fill", "active");
     await typeCode(answer);
     await typeIntoField(captchaInput, answer);
@@ -357,13 +476,13 @@
     }
 
     if (isVerify) {
-      const captchaImg = await waitForCaptcha(20_000);
-      if (!captchaImg) return;
+      const captchaEls = await waitForCaptcha(20_000);
+      if (!captchaEls) return;
 
       const c = getCycle();
       if (c && c.attempts > 0) await sleep(600);
 
-      await handleVerify(captchaImg);
+      await handleVerify(captchaEls);
     }
   }
 
