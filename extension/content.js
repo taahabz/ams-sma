@@ -257,12 +257,42 @@
     ctx2.drawImage(img2, 0, 0);
     const d2 = ctx2.getImageData(0, 0, w, h);
 
-    // Composite: pixel-wise difference (reveals the hidden text)
+    // Composite: pixel-wise difference (reveals the hidden text).
+    // The diff has a gray background (~121) with dark text (~7). The OCR model
+    // was trained on dark text on a light background, so stretch contrast using
+    // percentiles: background becomes white, text black, noise lines fade.
+    const n = w * h;
+    const lum = new Uint8Array(n);
+    const hist = new Uint32Array(256);
+    for (let p = 0, i = 0; p < n; p++, i += 4) {
+      const v = Math.round(
+        (Math.abs(d1.data[i] - d2.data[i]) +
+          Math.abs(d1.data[i + 1] - d2.data[i + 1]) +
+          Math.abs(d1.data[i + 2] - d2.data[i + 2])) / 3
+      );
+      lum[p] = v;
+      hist[v]++;
+    }
+    const percentile = (frac) => {
+      const target = frac * n;
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc >= target) return v;
+      }
+      return 255;
+    };
+    const lo = percentile(0.005);
+    const bg = Math.max(lo + 1, percentile(0.8));
+    const span = bg - lo;
+
     const out = ctx1.createImageData(w, h);
-    for (let i = 0; i < d1.data.length; i += 4) {
-      out.data[i] = Math.abs(d1.data[i] - d2.data[i]);
-      out.data[i + 1] = Math.abs(d1.data[i + 1] - d2.data[i + 1]);
-      out.data[i + 2] = Math.abs(d1.data[i + 2] - d2.data[i + 2]);
+    for (let p = 0, i = 0; p < n; p++, i += 4) {
+      let v = Math.round(((lum[p] - lo) / span) * 255);
+      v = v < 0 ? 0 : v > 255 ? 255 : v;
+      out.data[i] = v;
+      out.data[i + 1] = v;
+      out.data[i + 2] = v;
       out.data[i + 3] = 255;
     }
 
