@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>AMS-SMA — Privacy Policy</title>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; max-width: 720px; margin: 48px auto; padding: 0 24px; color: #1a1a1a; line-height: 1.65; }
+    h1 { font-size: 1.6rem; }
+    h2 { font-size: 1.1rem; margin-top: 2rem; }
+    table { border-collapse: collapse; width: 100%; margin: 1rem 0; }
+    td, th { border: 1px solid #ddd; padding: 8px 12px; text-align: left; vertical-align: top; }
+    th { background: #f5f5f5; }
+    p { margin: 0.6rem 0; }
+    a { color: #0969da; }
+  </style>
+</head>
+<body>
+  <h1>AMS-SMA — Privacy Policy</h1>
+  <p><strong>Last updated: 30 December 2026</strong></p>
+
+  <h2>Summary</h2>
+  <p>AMS-SMA does not collect, transmit, or share any user data. Everything runs locally on your device.</p>
+
+  <h2>Data Storage</h2>
+  <p>Your NUST AMS credentials (username and password) are stored exclusively in Chrome's <code>storage.local</code> API on your own device. They are never sent to any server, third party, or external service — not even to the developer.</p>
+
+  <h2>CAPTCHA Solving</h2>
+  <p>The CAPTCHA-solving model is bundled inside the extension as an ONNX file and runs entirely offline in your browser using WebAssembly. No CAPTCHA image, screenshot, or any derived data is transmitted anywhere.</p>
+
+  <h2>Permissions</h2>
+  <table>
+    <tr><th>Permission</th><th>Why it is needed</th></tr>
+    <tr><td><code>storage</code></td><td>Save your credentials and settings locally in Chrome.</td></tr>
+    <tr>
+      <td><code>debugger</code></td>
+      <td>Simulate keyboard and mouse input on <code>ams.nust.edu.pk</code> so the site's anti-automation check accepts the typed CAPTCHA answer. Only <code>Input.dispatchKeyEvent</code> and <code>Input.dispatchMouseEvent</code> CDP commands are used. The debugger is detached immediately after each login attempt.</td>
+    </tr>
+    <tr><td><code>offscreen</code></td><td>Run the ONNX WebAssembly model in an isolated background document, away from the page's Content Security Policy.</td></tr>
+    <tr><td>Host permission (<code>ams.nust.edu.pk</code>)</td><td>Inject the auto-login script only on the NUST AMS portal.</td></tr>
+  </table>
+  <p>The <code>debugger</code> permission is <strong>not</strong> used to inspect network traffic, read page content, intercept requests, or access any site other than <code>ams.nust.edu.pk</code>.</p>
+
+  <h2>No Analytics</h2>
+  <p>This extension contains no analytics, telemetry, crash reporting, or any form of usage tracking.</p>
+
+  <h2>Contact</h2>
+  <p>For questions, open an issue at <a href="https://github.com/taahabz/ams-sma">github.com/taahabz/ams-sma</a>.</p>
+</body>
+</html>
