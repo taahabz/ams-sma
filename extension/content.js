@@ -17,13 +17,26 @@
   // ── Message routing ─────────────────────────────────────────
 
   chrome.runtime.onMessage.addListener((msg) => {
-    if (!msg || msg.type !== "solve-result") return;
+    if (!msg || !msg.id) return;
+    if (msg.type !== "solve-result" && !/^trusted(Click|Type)-done$/.test(msg.type)) return;
     const w = waits.get(msg.id);
     if (!w) return;
     waits.delete(msg.id);
-    if (msg.ok) w.res(msg.text);
+    const ok = msg.type === "solve-result" ? msg.ok : !msg.error;
+    if (ok) w.res(msg.type === "solve-result" ? msg.text : true);
     else w.rej(new Error(msg.error || "Solver failed"));
   });
+
+  function rpc(message, timeoutMs) {
+    const id = "r" + ++seq + "-" + Date.now();
+    return new Promise((res, rej) => {
+      waits.set(id, { res, rej });
+      setTimeout(() => {
+        if (waits.has(id)) { waits.delete(id); rej(new Error("Request timed out")); }
+      }, timeoutMs);
+      chrome.runtime.sendMessage({ ...message, id }, () => void chrome.runtime.lastError);
+    });
+  }
 
   function solveCaptcha(dataUrl) {
     const id = "r" + ++seq + "-" + Date.now();
@@ -326,17 +339,25 @@
     el.dispatchEvent(new KeyboardEvent("keyup", { bubbles: true }));
   }
 
-  async function typeIntoField(el, text) {
-    el.focus();
-    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set;
-    for (let i = 0; i < text.length; i++) {
-      setter.call(el, text.slice(0, i + 1));
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: text[i], bubbles: true }));
-      el.dispatchEvent(new KeyboardEvent("keyup", { key: text[i], bubbles: true }));
-      await sleep(50 + Math.random() * 90);
-    }
-    el.dispatchEvent(new Event("change", { bubbles: true }));
+  // Real trusted input via chrome.debugger (CDP). AMS ignores synthetic events.
+  async function trustedClick(el) {
+    el.scrollIntoView({ block: "center", inline: "center", behavior: "instant" });
+    await sleep(120);
+    const r = el.getBoundingClientRect();
+    const x = Math.round(r.left + r.width / 2);
+    const y = Math.round(r.top + r.height / 2);
+    return rpc({ type: "trustedClick", x, y }, 20_000);
+  }
+
+  async function trustedType(text) {
+    return rpc({ type: "trustedType", text }, 60_000);
+  }
+
+  async function fillWithTrustedInput(el, text) {
+    await trustedClick(el);
+    await sleep(200 + Math.random() * 150);
+    if (document.activeElement !== el) el.focus();
+    await trustedType(text);
   }
 
   // ── Retry tracking ─────────────────────────────────────────
@@ -433,10 +454,23 @@
 
     setStep("solve", "done");
 
-    // Step 4: Fill
+    // Step 4: Fill — real trusted keystrokes via chrome.debugger.
+    // Never touch captchaInput.value from JS: the page flags synthetic input.
     setStep("fill", "active");
     await typeCode(answer);
-    await typeIntoField(captchaInput, answer);
+    try {
+      await fillWithTrustedInput(captchaInput, answer);
+    } catch (err) {
+      setStep("fill", "fail");
+      card.querySelector(".sma-code").textContent = err.message;
+      return;
+    }
+
+    if (captchaInput.value !== answer) {
+      setStep("fill", "fail");
+      card.querySelector(".sma-code").textContent = "Typed " + (captchaInput.value || "nothing") + " — expected " + answer;
+      return;
+    }
     setStep("fill", "done");
 
     setCycle({ attempts: attempt, ts: Date.now(), text: answer });
@@ -444,10 +478,15 @@
     // Step 5: Submit
     if (cfg.autoSubmit) {
       setStep("submit", "active");
-      await sleep(300);
+      await sleep(400 + Math.random() * 400);
       const btn = findSubmitBtn(captchaInput);
-      if (btn) btn.click();
-      else if (captchaInput.form) captchaInput.form.submit();
+      try {
+        if (btn) await trustedClick(btn);
+        else if (captchaInput.form) captchaInput.form.requestSubmit();
+      } catch {
+        if (btn) btn.click();
+        else if (captchaInput.form) captchaInput.form.submit();
+      }
       setStep("submit", "done");
     }
   }
